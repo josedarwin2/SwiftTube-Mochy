@@ -723,6 +723,7 @@ impl Shell {
         let (title, artist, cover) = self.current.as_ref().map_or_else(Default::default, |s| (s.title.clone(), s.artist_names(), s.thumbnail.clone()));
         crate::volume_osd::set_song(title, artist, cover, self.playing());
         crate::volume_osd::set_enabled(settings_prefs::volume_panel_enabled(&self.settings));
+        crate::volume_osd::set_blur(settings_prefs::volume_blur_enabled(&self.settings), settings_prefs::volume_blur_level(&self.settings));
         let card = settings_prefs::overlay_enabled(&self.settings);
         let desk = settings_prefs::desktop_lyrics_enabled(&self.settings);
         if !card {

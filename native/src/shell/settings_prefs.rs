@@ -136,6 +136,7 @@ pub(crate) const SEARCH_INDEX: &[SearchEntry] = &[
     SearchEntry { title: "Desenfoque por distancia", keywords: "lyrics blur", cat: Category::NowPlaying, sub: None },
     SearchEntry { title: "Brillo en alta calidad", keywords: "glow bloom lyrics", cat: Category::NowPlaying, sub: None },
     SearchEntry { title: "Control de volumen propio", keywords: "volumen windows panel ola teclas interruptor volume", cat: Category::Behavior, sub: None },
+    SearchEntry { title: "Desenfoque del panel de volumen", keywords: "blur volumen panel nivel caratula fondo", cat: Category::Behavior, sub: None },
     SearchEntry { title: "Posición de la letra del escritorio", keywords: "lyrics letras izquierda derecha centro lado alinear", cat: Category::Lyrics, sub: None },
     SearchEntry { title: "Pausar letra del escritorio", keywords: "lyrics letras pausa widget detener", cat: Category::Lyrics, sub: None },
     SearchEntry { title: "Letra en el escritorio", keywords: "lyrics letras escritorio desktop fijar tamano", cat: Category::Lyrics, sub: None },
@@ -472,6 +473,15 @@ pub(crate) fn desktop_lyrics_side(s: &AppSettings) -> u8 {
 // el panel de volumen propio en vez del de windows
 pub(crate) fn volume_panel_enabled(s: &AppSettings) -> bool {
     pref_bool(s, &["behavior", "volumePanel"], true)
+}
+
+// el desenfoque del fondo del panel de volumen y su nivel, de 5 a 100
+pub(crate) fn volume_blur_enabled(s: &AppSettings) -> bool {
+    pref_bool(s, &["behavior", "volumeBlur"], true)
+}
+
+pub(crate) fn volume_blur_level(s: &AppSettings) -> f32 {
+    pref_f32(s, &["behavior", "volumeBlurLevel"], 50.0).clamp(5.0, 100.0)
 }
 
 // el overlay de letras en el escritorio

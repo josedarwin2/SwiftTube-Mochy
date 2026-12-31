@@ -3,7 +3,7 @@
 use super::devices;
 use super::settings_integrations::{self, IntegrationsUi};
 use super::settings_prefs::{
-    desktop_lyrics_enabled, desktop_lyrics_locked, desktop_lyrics_pause_unfocused, desktop_lyrics_side, volume_panel_enabled,
+    desktop_lyrics_enabled, desktop_lyrics_locked, desktop_lyrics_pause_unfocused, desktop_lyrics_side, volume_panel_enabled, volume_blur_enabled, volume_blur_level,
     animated_covers_enabled, animations_enabled, autoplay_enabled, background_restriction_enabled, blur_enabled, blur_quality, build_eq_settings,
     canvas_background_enabled, canvas_high_quality, element_blur_enabled, eq_gains, high_bloom_enabled, pref_bool, pref_f32, pref_str,
     notifications_animation_enabled, notifications_animation_style, notifications_enabled, notifications_fullscreen_enabled, notifications_popup_enabled, notifications_respect_dnd, notifications_simple_mode, romanize_enabled, search_matches, set_eq_gains, set_pref, volume_vertical, wave_bar_enabled,
@@ -1057,6 +1057,26 @@ fn render_behavior<'a>(shell: &mut Shell, ui: &mut Ui, dirty: &mut bool) -> El<'
         set_pref(&mut shell.settings, &["behavior", "volumePanel"], json!(!volume));
         *dirty = true;
     }
+    let mut volume_group = card_group().child(r_volume);
+    if volume {
+        let blur = volume_blur_enabled(&shell.settings);
+        let blur_note = ("Difumina la carátula que llena el fondo del panel", TEXT_SECONDARY);
+        let (r_blur, f_blur) = toggle_row_note(ui, id("bh-volume-blur"), Some("sparkles"), "Efecto de desenfoque", blur_note, blur);
+        if f_blur {
+            set_pref(&mut shell.settings, &["behavior", "volumeBlur"], json!(!blur));
+            *dirty = true;
+        }
+        volume_group = volume_group.child(row_divider()).child(r_blur);
+        if blur {
+            let level = volume_blur_level(&shell.settings);
+            let (r_level, level_changed) = slider_row(ui, id("bh-volume-blur-level"), "Nivel de desenfoque", format!("{}%", level.round() as i32), level, 5.0, 100.0, 5.0);
+            if let Some(value) = level_changed {
+                set_pref(&mut shell.settings, &["behavior", "volumeBlurLevel"], json!(value));
+                *dirty = true;
+            }
+            volume_group = volume_group.child(row_divider()).child(r_level);
+        }
+    }
 
     let group = card_group().child(r_data).child(row_divider()).child(r_bg).child(row_divider()).child(r_exp);
     #[cfg(target_os = "linux")]
@@ -1067,7 +1087,7 @@ fn render_behavior<'a>(shell: &mut Shell, ui: &mut Ui, dirty: &mut bool) -> El<'
         .child(page_title("Comportamiento"))
         .child(group)
         .child_if(cfg!(windows), || section_title("Volumen"))
-        .child_if(cfg!(windows), || card_group().child(r_volume))
+        .child_if(cfg!(windows), || volume_group)
         .child_if(cfg!(windows), || section_title("Mascota"))
         .child_if(cfg!(windows), || card_group().child(r_desk).child(row_divider()).child(r_always))
 }

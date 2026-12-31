@@ -12,8 +12,11 @@ use std::time::Instant;
 const W: f32 = 740.0;
 const H: f32 = 230.0;
 const MARGIN: f32 = 150.0;
-const BAR: (f32, f32, f32, f32) = (24.0, 158.0, 650.0, 200.0);
-const BUTTONS: [f32; 3] = [522.0, 600.0, 678.0];
+// la carátula arriba a la izquierda, los botones debajo y la barra a su derecha
+const ART: (f32, f32, f32, f32) = (23.0, 23.0, 235.0, 151.0);
+const BAR: (f32, f32, f32, f32) = (271.0, 166.0, 651.0, 192.0);
+const BUTTONS: [f32; 3] = [51.0, 131.0, 207.0];
+const BUTTON_Y: f32 = 179.0;
 const STAY: f32 = 3.0;
 // lo que tarda en armarse al aparecer
 const ARRIVE: f32 = 1.2;
@@ -32,6 +35,12 @@ static THREAD: AtomicU32 = AtomicU32::new(0);
 static READY: AtomicBool = AtomicBool::new(false);
 // el interruptor de Ajustes; apagado, las teclas de volumen vuelven a ser de windows
 static ENABLED: AtomicBool = AtomicBool::new(true);
+// nivel de desenfoque del fondo, de 0 (apagado) a 100
+static BLUR: AtomicU32 = AtomicU32::new(50);
+
+pub(crate) fn set_blur(on: bool, level: f32) {
+    BLUR.store(if on { level.clamp(0.0, 100.0).round() as u32 } else { 0 }, Ordering::SeqCst);
+}
 
 pub(crate) fn set_enabled(on: bool) {
     ENABLED.store(on, Ordering::SeqCst);
@@ -397,12 +406,16 @@ fn paste(c: &mut Canvas, img: &image::RgbaImage, left: f32, top: f32, radius: f3
 }
 
 // el fondo: la carátula difuminada y oscurecida, y encima la carátula nítida
-fn background(cover: Option<&[u8]>, w: i32, h: i32, s: f32) -> Vec<u32> {
+fn background(cover: Option<&[u8]>, w: i32, h: i32, s: f32, blur: u32) -> Vec<u32> {
     let mut px = vec![0xFF17_172Bu32; (w * h) as usize];
     if let Some(bytes) = cover {
         if let Some(wide) = load(bytes, w as f32, h as f32) {
             let mut soft: Vec<[f32; 3]> = wide.pixels().map(|p| [p[0] as f32, p[1] as f32, p[2] as f32]).collect();
-            crate::popup::blur(&mut soft, w as usize, h as usize, (18.0 * s).round().max(1.0) as usize);
+            // 50 es el desenfoque de siempre (18 px); con 0 la carátula queda nítida
+            let radius = (blur as f32 * 0.36 * s).round() as usize;
+            if radius > 0 {
+                crate::popup::blur(&mut soft, w as usize, h as usize, radius);
+            }
             for (out, c) in px.iter_mut().zip(soft) {
                 let v = |k: usize| (c[k] * 0.55).round().clamp(0.0, 255.0) as u32;
                 *out = 0xFF00_0000 | (v(0) << 16) | (v(1) << 8) | v(2);
@@ -410,11 +423,11 @@ fn background(cover: Option<&[u8]>, w: i32, h: i32, s: f32) -> Vec<u32> {
         }
     }
     let mut canvas = Canvas { px: &mut px, w, h };
-    match cover.and_then(|b| load(b, 150.0 * s, 100.0 * s)) {
-        Some(art) => paste(&mut canvas, &art, 24.0 * s, 24.0 * s, 20.0 * s),
+    let r = (ART.0 * s, ART.1 * s, ART.2 * s, ART.3 * s);
+    match cover.and_then(|b| load(b, r.2 - r.0, r.3 - r.1)) {
+        Some(art) => paste(&mut canvas, &art, r.0, r.1, 18.0 * s),
         None => {
-            let r = (24.0 * s, 24.0 * s, 174.0 * s, 124.0 * s);
-            canvas.shape(r, [53.0, 80.0, 200.0], 1.0, |x, y| round_rect(x, y, r, 20.0 * s));
+            canvas.shape(r, [53.0, 80.0, 200.0], 1.0, |x, y| round_rect(x, y, r, 18.0 * s));
         }
     }
     px
@@ -451,36 +464,34 @@ unsafe fn render(shot: &mut Surface, view: &View, w: i32, h: i32) {
         c.px.copy_from_slice(view.background);
 
         // anterior, pausa y siguiente
-        let cy = 74.0 * s;
+        let cy = BUTTON_Y * s;
         for (i, x) in BUTTONS.iter().enumerate() {
             let cx = x * s;
-            let ring = (cx - 30.0 * s, cy - 30.0 * s, cx + 30.0 * s, cy + 30.0 * s);
-            c.shape(ring, [255.0; 3], 1.0, |px, py| ((px - cx).hypot(py - cy) - 27.0 * s).abs() - 1.6 * s);
             let bar = |c: &mut Canvas, left: f32, right: f32| {
-                let r = (cx + left * s, cy - 11.0 * s, cx + right * s, cy + 11.0 * s);
+                let r = (cx + left * s, cy - 15.0 * s, cx + right * s, cy + 15.0 * s);
                 c.shape(r, [255.0; 3], 1.0, |px, py| round_rect(px, py, r, 2.0 * s));
             };
             match i {
                 0 => {
-                    bar(&mut c, -11.0, -7.0);
-                    triangle(&mut c, cx + 3.0 * s, cy, -1.0, s);
+                    bar(&mut c, -15.0, -10.0);
+                    triangle(&mut c, cx + 3.0 * s, cy, -1.0, 1.5 * s);
                 }
                 2 => {
-                    triangle(&mut c, cx - 3.0 * s, cy, 1.0, s);
-                    bar(&mut c, 7.0, 11.0);
+                    triangle(&mut c, cx - 3.0 * s, cy, 1.0, 1.5 * s);
+                    bar(&mut c, 10.0, 15.0);
                 }
                 _ if playing => {
-                    bar(&mut c, -9.0, -2.0);
-                    bar(&mut c, 2.0, 9.0);
+                    bar(&mut c, -12.0, -3.0);
+                    bar(&mut c, 3.0, 12.0);
                 }
-                _ => triangle(&mut c, cx + 2.0 * s, cy, 1.0, 1.15 * s),
+                _ => triangle(&mut c, cx + 2.0 * s, cy, 1.0, 1.6 * s),
             }
         }
 
         // la barra con ola
         let track = (BAR.0 * s, BAR.1 * s, BAR.2 * s, BAR.3 * s);
         let radius = (track.3 - track.1) / 2.0;
-        c.shape(track, [52.0, 52.0, 74.0], 1.0, |x, y| round_rect(x, y, track, radius));
+        c.shape(track, [255.0; 3], 0.18, |x, y| round_rect(x, y, track, radius));
         let level = view.level.clamp(0.0, 1.0);
         let end = track.0 + (track.2 - track.0) * level;
         if level > 0.0 {
@@ -497,22 +508,23 @@ unsafe fn render(shot: &mut Surface, view: &View, w: i32, h: i32) {
                     let angle = x / (44.0 * s) * std::f32::consts::TAU + phase - view.time * 5.0;
                     // sin ola las dos capas quedan a la misma altura y lisas
                     let rest = 12.0 + (depth + 2.0 - 12.0) * view.amp;
-                    let surface = track.1 + (rest + 5.0 * view.amp * angle.sin()) * s;
+                    // las alturas de la ola se ajustan al grosor de la barra
+                    let surface = track.1 + (rest + 5.0 * view.amp * angle.sin()) * (track.3 - track.1) / 42.0;
                     round_rect(x, y, fill, radius).max(surface - y)
                 });
             }
         }
 
         // la foto al final de la ola, con su brillo
-        let r = 31.0 * s;
+        let r = 18.0 * s;
         let ring = crate::shell::skin::osd_ring(crate::theme::skin());
-        let cx = end.clamp(track.0 + r * 0.6, track.2 - r * 0.6);
+        let cx = end.clamp(track.0 + r, track.2 - r * 0.6);
         let cy = (track.1 + track.3) / 2.0;
-        for y in (cy - r - 16.0 * s) as i32..(cy + r + 16.0 * s) as i32 {
-            for x in (cx - r - 16.0 * s) as i32..(cx + r + 16.0 * s) as i32 {
+        for y in (cy - r - 10.0 * s) as i32..(cy + r + 10.0 * s) as i32 {
+            for x in (cx - r - 10.0 * s) as i32..(cx + r + 10.0 * s) as i32 {
                 let out = (x as f32 + 0.5 - cx).hypot(y as f32 + 0.5 - cy) - r;
                 if out > 0.0 {
-                    let fade = (1.0 - out / (16.0 * s)).max(0.0);
+                    let fade = (1.0 - out / (10.0 * s)).max(0.0);
                     c.blend(x, y, ring, 0.6 * fade * fade);
                 }
             }
@@ -523,15 +535,19 @@ unsafe fn render(shot: &mut Surface, view: &View, w: i32, h: i32) {
             let half = photo.width() as f32 / 2.0;
             paste(&mut c, photo, cx - half, cy - half, half);
         }
+
+        // el borde fino del panel
+        let edge = (0.0, 0.0, w as f32, h as f32);
+        c.shape(edge, [255.0; 3], 0.2, |x, y| (round_rect(x, y, edge, 32.0 * s) + s).abs() - s);
     }
 
     SetBkMode(shot.dc, 1);
     SetTextColor(shot.dc, 0x00FF_FFFF);
     let title = if title.is_empty() { "SwiftTube" } else { title.as_str() };
-    text(shot.dc, view.fonts[0], title, (196.0, 38.0, 478.0, 86.0), s, false);
-    text(shot.dc, view.fonts[1], &artist, (198.0, 86.0, 478.0, 114.0), s, false);
+    text(shot.dc, view.fonts[0], title, (271.0, 60.0, 715.0, 108.0), s, false);
+    text(shot.dc, view.fonts[1], &artist, (273.0, 108.0, 715.0, 134.0), s, false);
     let number = if view.muted { "0".to_string() } else { format!("{}", (view.level * 100.0).round() as i32) };
-    text(shot.dc, view.fonts[2], &number, (666.0, 158.0, 728.0, 200.0), s, true);
+    text(shot.dc, view.fonts[2], &number, (665.0, 160.0, 727.0, 198.0), s, true);
     GdiFlush();
 
     // las esquinas redondas: windows pide el color ya multiplicado por la transparencia
@@ -610,7 +626,8 @@ unsafe fn run() {
     let mut muted = false;
     let mut photo: Option<image::RgbaImage> = None;
     let mut used = String::from("-");
-    let mut back = background(None, w, h, s);
+    let mut blur = BLUR.load(Ordering::Relaxed);
+    let mut back = background(None, w, h, s, blur);
     let mut tint = None;
 
     while GetMessageW(&mut msg, std::ptr::null_mut(), 0, 0) > 0 {
@@ -637,7 +654,7 @@ unsafe fn run() {
                     visible = true;
                     arriving = Some(Instant::now());
                     amp = if playing_now() { 1.0 } else { 0.0 };
-                    photo = knob_photo(56.0 * s);
+                    photo = knob_photo(32.0 * s);
                     SetTimer(hwnd, 1, 33, std::ptr::null());
                     ShowWindow(hwnd, 4);
                     SetWindowPos(hwnd, -1, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010);
@@ -646,13 +663,13 @@ unsafe fn run() {
             // clic izquierdo
             0x201 if leaving.is_none() => {
                 active = Instant::now();
-                if (BAR.1 * s - 12.0..=BAR.3 * s + 12.0).contains(&my) && mx <= BAR.2 * s + 12.0 {
+                if (BAR.1 * s - 12.0..=BAR.3 * s + 12.0).contains(&my) && (BAR.0 * s - 12.0..=BAR.2 * s + 12.0).contains(&mx) {
                     dragging = true;
                     SetCapture(hwnd);
                     set_volume(level_at(mx));
                     set_mute(false);
                 } else {
-                    let hit = BUTTONS.iter().position(|x| (mx - x * s).hypot(my - 74.0 * s) <= 32.0 * s);
+                    let hit = BUTTONS.iter().position(|x| (mx - x * s).hypot(my - BUTTON_Y * s) <= 32.0 * s);
                     match hit {
                         Some(0) => push(MediaKey::Previous),
                         Some(1) => push(MediaKey::PlayPause),
@@ -712,14 +729,20 @@ unsafe fn run() {
 
         // carátula nueva, o canción sin carátula
         let url = INFO.lock().map(|i| i.url.clone()).unwrap_or_default();
+        // si cambió el desenfoque en Ajustes, se rehace el fondo
+        let wanted = BLUR.load(Ordering::Relaxed);
+        if wanted != blur {
+            blur = wanted;
+            used = String::from("-");
+        }
         if url != used {
             let ready = COVER.lock().ok().and_then(|c| c.as_ref().filter(|(u, _)| *u == url).map(|(_, b)| b.clone()));
             if let Some(bytes) = ready {
-                back = background(Some(&bytes), w, h, s);
+                back = background(Some(&bytes), w, h, s, blur);
                 tint = cover_tint(&bytes);
                 used = url;
             } else if !used.is_empty() {
-                back = background(None, w, h, s);
+                back = background(None, w, h, s, blur);
                 tint = None;
                 used.clear();
             }
