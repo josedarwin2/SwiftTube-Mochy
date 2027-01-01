@@ -2,6 +2,7 @@
 
 #[cfg(windows)]
 mod anim_preview;
+mod bar_preview;
 mod alert;
 mod devices;
 mod integrations;
@@ -196,6 +197,7 @@ pub struct Shell {
     col_canvas_image: Option<crate::gfx::ImageId>,
     #[cfg(windows)]
     anim_preview: anim_preview::AnimPreview,
+    bar_preview: bar_preview::BarPreview,
     wake: Wake,
     // the full player's controls hide after a while of no movement during playback and come back on hover or move
     pub(crate) fp_last_pointer: Option<(f32, f32)>,
@@ -396,6 +398,7 @@ impl Shell {
             col_canvas_image: None,
             #[cfg(windows)]
             anim_preview: anim_preview::AnimPreview::new(wake.clone()),
+            bar_preview: bar_preview::BarPreview::default(),
             wake,
             fp_last_pointer: None,
             fp_controls_at: 0.0,
@@ -542,6 +545,7 @@ impl Shell {
         {
             let current = &self.current;
             self.anim_preview.pump(gpu, renderer, || current.as_ref().map(|s| (s.title.clone(), s.artist_names(), s.thumbnail.clone())));
+            self.bar_preview.pump(gpu, renderer);
         }
         self.sync_song_colors();
         #[cfg(windows)]
@@ -723,6 +727,8 @@ impl Shell {
         let (title, artist, cover) = self.current.as_ref().map_or_else(Default::default, |s| (s.title.clone(), s.artist_names(), s.thumbnail.clone()));
         crate::volume_osd::set_song(title, artist, cover, self.playing());
         crate::volume_osd::set_enabled(settings_prefs::volume_panel_enabled(&self.settings));
+        let bar = settings_prefs::volume_custom_bar(&self.settings);
+        crate::volume_osd::set_bar(if bar { crate::volume_bar::code(&settings_prefs::volume_bar_style(&self.settings)) } else { 0 });
         crate::volume_osd::set_blur(settings_prefs::volume_blur_enabled(&self.settings), settings_prefs::volume_blur_level(&self.settings));
         let card = settings_prefs::overlay_enabled(&self.settings);
         let desk = settings_prefs::desktop_lyrics_enabled(&self.settings);

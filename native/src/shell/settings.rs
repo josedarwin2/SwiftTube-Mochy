@@ -3,7 +3,7 @@
 use super::devices;
 use super::settings_integrations::{self, IntegrationsUi};
 use super::settings_prefs::{
-    desktop_lyrics_enabled, desktop_lyrics_locked, desktop_lyrics_pause_unfocused, desktop_lyrics_side, volume_panel_enabled, volume_blur_enabled, volume_blur_level,
+    desktop_lyrics_enabled, desktop_lyrics_locked, desktop_lyrics_pause_unfocused, desktop_lyrics_side, volume_panel_enabled, volume_blur_enabled, volume_blur_level, volume_custom_bar, volume_bar_style,
     animated_covers_enabled, animations_enabled, autoplay_enabled, background_restriction_enabled, blur_enabled, blur_quality, build_eq_settings,
     canvas_background_enabled, canvas_high_quality, element_blur_enabled, eq_gains, high_bloom_enabled, pref_bool, pref_f32, pref_str,
     notifications_animation_enabled, notifications_animation_style, notifications_enabled, notifications_fullscreen_enabled, notifications_popup_enabled, notifications_respect_dnd, notifications_simple_mode, romanize_enabled, search_matches, set_eq_gains, set_pref, volume_vertical, wave_bar_enabled,
@@ -344,6 +344,7 @@ fn build_right_pane<'a>(shell: &mut Shell, ui: &mut Ui, dirty: &mut bool, reset_
         Category::Playback => render_playback(shell, ui, dirty),
         Category::NowPlaying => render_now_playing(shell, ui, dirty),
         Category::Behavior => render_behavior(shell, ui, dirty),
+        Category::Volume => render_volume(shell, ui, dirty),
         Category::Appearance => render_appearance(shell, ui, dirty),
         Category::Storage => render_storage(shell, ui),
         Category::Devices => devices::render(shell, ui, dirty),
@@ -1012,6 +1013,95 @@ fn render_now_playing<'a>(shell: &mut Shell, ui: &mut Ui, dirty: &mut bool) -> E
         )
 }
 
+// SwiftTube: Ajustes → Volumen, el panel propio y su barrita
+fn render_volume<'a>(shell: &mut Shell, ui: &mut Ui, dirty: &mut bool) -> El<'a> {
+    let page = col().w_full().child(page_title("Volumen"));
+    if !cfg!(windows) {
+        return page.child(text("El panel de volumen propio solo está en Windows.", font(13.0, TEXT_SECONDARY)).margin(0.0, 0.0, 0.0, 8.0));
+    }
+
+    // SwiftTube: el panel de volumen propio
+    let volume = volume_panel_enabled(&shell.settings);
+    let volume_note = ("Con SwiftTube abierto, las teclas de volumen muestran el panel de SwiftTube en vez del de Windows", TEXT_SECONDARY);
+    let (r_volume, f_volume) = toggle_row_note(ui, id("bh-volume"), Some("volume"), "Control de volumen", volume_note, volume);
+    if f_volume {
+        set_pref(&mut shell.settings, &["behavior", "volumePanel"], json!(!volume));
+        *dirty = true;
+    }
+    let mut volume_group = card_group().child(r_volume);
+    if volume {
+        let blur = volume_blur_enabled(&shell.settings);
+        let blur_note = ("Difumina la carátula que llena el fondo del panel", TEXT_SECONDARY);
+        let (r_blur, f_blur) = toggle_row_note(ui, id("bh-volume-blur"), Some("sparkles"), "Efecto de desenfoque", blur_note, blur);
+        if f_blur {
+            set_pref(&mut shell.settings, &["behavior", "volumeBlur"], json!(!blur));
+            *dirty = true;
+        }
+        volume_group = volume_group.child(row_divider()).child(r_blur);
+        if blur {
+            let level = volume_blur_level(&shell.settings);
+            let (r_level, level_changed) = slider_row(ui, id("bh-volume-blur-level"), "Nivel de desenfoque", format!("{}%", level.round() as i32), level, 5.0, 100.0, 5.0);
+            if let Some(value) = level_changed {
+                set_pref(&mut shell.settings, &["behavior", "volumeBlurLevel"], json!(value));
+                *dirty = true;
+            }
+            volume_group = volume_group.child(row_divider()).child(r_level);
+        }
+    }
+
+    let page = page.child(volume_group);
+    if !volume {
+        return page;
+    }
+
+    let custom = volume_custom_bar(&shell.settings);
+    let custom_note = ("Apagado, el panel usa la barrita de siempre", TEXT_SECONDARY);
+    let (r_custom, f_custom) = toggle_row_note(ui, id("vol-bar"), Some("sparkles"), "Cambiar la barrita", custom_note, custom);
+    if f_custom {
+        set_pref(&mut shell.settings, &["volume", "customBar"], json!(!custom));
+        *dirty = true;
+    }
+    let mut bars = card_group().child(r_custom);
+    if custom {
+        let chosen = crate::volume_bar::code(&volume_bar_style(&shell.settings));
+        let width = 300.0;
+        let height = width * crate::volume_bar::PREVIEW.1 / crate::volume_bar::PREVIEW.0;
+        let mut hover_index = None;
+        for (i, (key, label)) in crate::volume_bar::STYLES.into_iter().enumerate() {
+            let me = id_at("vol-style", i);
+            if ui.clicked(me) {
+                set_pref(&mut shell.settings, &["volume", "barStyle"], json!(key));
+                *dirty = true;
+            }
+            if ui.hovered(me) {
+                hover_index = Some(i);
+            }
+            let selected = chosen == i as u32 + 1;
+            let picture = match shell.bar_preview.image(i) {
+                #[cfg(windows)]
+                Some(img) => image(img).w(width).h(height),
+                _ => div().w(width).h(height).radius(14.0).bg(Color::WHITE.with_alpha(0.05)),
+            };
+            bars = bars.child(row_divider()).child(
+                col()
+                    .id(me)
+                    .w_full()
+                    .gap(6.0)
+                    .pad(10.0, 10.0, 10.0, 10.0)
+                    .radius(20.0)
+                    .bg(Color::WHITE.with_alpha(if selected { 0.12 } else { 0.0 }))
+                    .child(row().w_full().center().child(picture))
+                    .child(row().w_full().center().child(text(if selected { format!("✓ {label}") } else { label.to_string() }, bold(13.5, TEXT)))),
+            );
+        }
+        shell.bar_preview.show(hover_index);
+        if hover_index.is_some() {
+            ui.keep_moving();
+        }
+    }
+    page.child(section_title("Barrita del volumen")).child(bars)
+}
+
 // app behaviour
 
 fn render_behavior<'a>(shell: &mut Shell, ui: &mut Ui, dirty: &mut bool) -> El<'a> {
@@ -1049,35 +1139,6 @@ fn render_behavior<'a>(shell: &mut Shell, ui: &mut Ui, dirty: &mut bool) -> El<'
         }
     }
 
-    // SwiftTube: el panel de volumen propio
-    let volume = volume_panel_enabled(&shell.settings);
-    let volume_note = ("Con SwiftTube abierto, las teclas de volumen muestran el panel con ola en vez del de Windows", TEXT_SECONDARY);
-    let (r_volume, f_volume) = toggle_row_note(ui, id("bh-volume"), Some("volume"), "Control de volumen", volume_note, volume);
-    if f_volume {
-        set_pref(&mut shell.settings, &["behavior", "volumePanel"], json!(!volume));
-        *dirty = true;
-    }
-    let mut volume_group = card_group().child(r_volume);
-    if volume {
-        let blur = volume_blur_enabled(&shell.settings);
-        let blur_note = ("Difumina la carátula que llena el fondo del panel", TEXT_SECONDARY);
-        let (r_blur, f_blur) = toggle_row_note(ui, id("bh-volume-blur"), Some("sparkles"), "Efecto de desenfoque", blur_note, blur);
-        if f_blur {
-            set_pref(&mut shell.settings, &["behavior", "volumeBlur"], json!(!blur));
-            *dirty = true;
-        }
-        volume_group = volume_group.child(row_divider()).child(r_blur);
-        if blur {
-            let level = volume_blur_level(&shell.settings);
-            let (r_level, level_changed) = slider_row(ui, id("bh-volume-blur-level"), "Nivel de desenfoque", format!("{}%", level.round() as i32), level, 5.0, 100.0, 5.0);
-            if let Some(value) = level_changed {
-                set_pref(&mut shell.settings, &["behavior", "volumeBlurLevel"], json!(value));
-                *dirty = true;
-            }
-            volume_group = volume_group.child(row_divider()).child(r_level);
-        }
-    }
-
     let group = card_group().child(r_data).child(row_divider()).child(r_bg).child(row_divider()).child(r_exp);
     #[cfg(target_os = "linux")]
     let group = tray_rows(shell, ui, dirty, group);
@@ -1086,8 +1147,6 @@ fn render_behavior<'a>(shell: &mut Shell, ui: &mut Ui, dirty: &mut bool) -> El<'
         .w_full()
         .child(page_title("Comportamiento"))
         .child(group)
-        .child_if(cfg!(windows), || section_title("Volumen"))
-        .child_if(cfg!(windows), || volume_group)
         .child_if(cfg!(windows), || section_title("Mascota"))
         .child_if(cfg!(windows), || card_group().child(r_desk).child(row_divider()).child(r_always))
 }

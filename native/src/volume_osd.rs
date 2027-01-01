@@ -1,8 +1,9 @@
 // SwiftTube: el panel de volumen propio. Con la app abierta se queda con las teclas de volumen (así windows no
 // enseña el suyo), cambia el volumen del sistema y muestra la carátula, los controles y una barra con ola.
-// Llega y se va con la animación 4, «Temblor y polvo» (al llegar, al revés). Se apaga en Ajustes → Comportamiento.
+// Llega y se va con la animación 4, «Temblor y polvo» (al llegar, al revés). Se ajusta en Ajustes → Volumen.
 use crate::media_keys::{push, MediaKey};
 use crate::popup_anim::{self, Kind};
+use crate::volume_bar;
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::Mutex;
@@ -35,11 +36,17 @@ static THREAD: AtomicU32 = AtomicU32::new(0);
 static READY: AtomicBool = AtomicBool::new(false);
 // el interruptor de Ajustes; apagado, las teclas de volumen vuelven a ser de windows
 static ENABLED: AtomicBool = AtomicBool::new(true);
+// la barrita elegida en Ajustes → Volumen: 0 es la de la ola, del 1 en adelante las especiales
+static BAR_STYLE: AtomicU32 = AtomicU32::new(0);
 // nivel de desenfoque del fondo, de 0 (apagado) a 100
 static BLUR: AtomicU32 = AtomicU32::new(50);
 
 pub(crate) fn set_blur(on: bool, level: f32) {
     BLUR.store(if on { level.clamp(0.0, 100.0).round() as u32 } else { 0 }, Ordering::SeqCst);
+}
+
+pub(crate) fn set_bar(style: u32) {
+    BAR_STYLE.store(style, Ordering::SeqCst);
 }
 
 pub(crate) fn set_enabled(on: bool) {
@@ -488,52 +495,58 @@ unsafe fn render(shot: &mut Surface, view: &View, w: i32, h: i32) {
             }
         }
 
-        // la barra con ola
         let track = (BAR.0 * s, BAR.1 * s, BAR.2 * s, BAR.3 * s);
-        let radius = (track.3 - track.1) / 2.0;
-        c.shape(track, [255.0; 3], 0.18, |x, y| round_rect(x, y, track, radius));
-        let level = view.level.clamp(0.0, 1.0);
-        let end = track.0 + (track.2 - track.0) * level;
-        if level > 0.0 {
-            let fill = (track.0, track.1, end.max(track.0 + 2.0 * radius), track.3);
-            let colors: [([f32; 3], f32, f32); 2] = if view.muted {
-                [([90.0, 90.0, 105.0], 2.0, 6.0), ([130.0, 130.0, 145.0], 0.0, 10.0)]
-            } else {
-                let front = view.tint.unwrap_or([30.0, 167.0, 255.0]);
-                // la ola de atrás es el mismo color, más oscuro
-                [(front.map(|v| v * 0.6), 2.0, 6.0), (front, 0.0, 10.0)]
-            };
-            for (color, phase, depth) in colors {
-                c.shape(fill, color, 1.0, |x, y| {
-                    let angle = x / (44.0 * s) * std::f32::consts::TAU + phase - view.time * 5.0;
-                    // sin ola las dos capas quedan a la misma altura y lisas
-                    let rest = 12.0 + (depth + 2.0 - 12.0) * view.amp;
-                    // las alturas de la ola se ajustan al grosor de la barra
-                    let surface = track.1 + (rest + 5.0 * view.amp * angle.sin()) * (track.3 - track.1) / 42.0;
-                    round_rect(x, y, fill, radius).max(surface - y)
-                });
-            }
-        }
-
-        // la foto al final de la ola, con su brillo
-        let r = 18.0 * s;
-        let ring = crate::shell::skin::osd_ring(crate::theme::skin());
-        let cx = end.clamp(track.0 + r, track.2 - r * 0.6);
-        let cy = (track.1 + track.3) / 2.0;
-        for y in (cy - r - 10.0 * s) as i32..(cy + r + 10.0 * s) as i32 {
-            for x in (cx - r - 10.0 * s) as i32..(cx + r + 10.0 * s) as i32 {
-                let out = (x as f32 + 0.5 - cx).hypot(y as f32 + 0.5 - cy) - r;
-                if out > 0.0 {
-                    let fade = (1.0 - out / (10.0 * s)).max(0.0);
-                    c.blend(x, y, ring, 0.6 * fade * fade);
+        let style = BAR_STYLE.load(Ordering::Relaxed);
+        if style != 0 {
+            let bar = volume_bar::Bar { track, scale: s, level: view.level, muted: view.muted, amp: view.amp, time: view.time };
+            volume_bar::draw(c.px, w, h, style, &bar);
+        } else {
+            // la barra con ola
+            let radius = (track.3 - track.1) / 2.0;
+            c.shape(track, [255.0; 3], 0.18, |x, y| round_rect(x, y, track, radius));
+            let level = view.level.clamp(0.0, 1.0);
+            let end = track.0 + (track.2 - track.0) * level;
+            if level > 0.0 {
+                let fill = (track.0, track.1, end.max(track.0 + 2.0 * radius), track.3);
+                let colors: [([f32; 3], f32, f32); 2] = if view.muted {
+                    [([90.0, 90.0, 105.0], 2.0, 6.0), ([130.0, 130.0, 145.0], 0.0, 10.0)]
+                } else {
+                    let front = view.tint.unwrap_or([30.0, 167.0, 255.0]);
+                    // la ola de atrás es el mismo color, más oscuro
+                    [(front.map(|v| v * 0.6), 2.0, 6.0), (front, 0.0, 10.0)]
+                };
+                for (color, phase, depth) in colors {
+                    c.shape(fill, color, 1.0, |x, y| {
+                        let angle = x / (44.0 * s) * std::f32::consts::TAU + phase - view.time * 5.0;
+                        // sin ola las dos capas quedan a la misma altura y lisas
+                        let rest = 12.0 + (depth + 2.0 - 12.0) * view.amp;
+                        // las alturas de la ola se ajustan al grosor de la barra
+                        let surface = track.1 + (rest + 5.0 * view.amp * angle.sin()) * (track.3 - track.1) / 42.0;
+                        round_rect(x, y, fill, radius).max(surface - y)
+                    });
                 }
             }
-        }
-        let area = (cx - r, cy - r, cx + r, cy + r);
-        c.shape(area, ring, 1.0, |x, y| (x - cx).hypot(y - cy) - r);
-        if let Some(photo) = view.photo {
-            let half = photo.width() as f32 / 2.0;
-            paste(&mut c, photo, cx - half, cy - half, half);
+
+            // la foto al final de la ola, con su brillo
+            let r = 18.0 * s;
+            let ring = crate::shell::skin::osd_ring(crate::theme::skin());
+            let cx = end.clamp(track.0 + r, track.2 - r * 0.6);
+            let cy = (track.1 + track.3) / 2.0;
+            for y in (cy - r - 10.0 * s) as i32..(cy + r + 10.0 * s) as i32 {
+                for x in (cx - r - 10.0 * s) as i32..(cx + r + 10.0 * s) as i32 {
+                    let out = (x as f32 + 0.5 - cx).hypot(y as f32 + 0.5 - cy) - r;
+                    if out > 0.0 {
+                        let fade = (1.0 - out / (10.0 * s)).max(0.0);
+                        c.blend(x, y, ring, 0.6 * fade * fade);
+                    }
+                }
+            }
+            let area = (cx - r, cy - r, cx + r, cy + r);
+            c.shape(area, ring, 1.0, |x, y| (x - cx).hypot(y - cy) - r);
+            if let Some(photo) = view.photo {
+                let half = photo.width() as f32 / 2.0;
+                paste(&mut c, photo, cx - half, cy - half, half);
+            }
         }
 
         // el borde fino del panel

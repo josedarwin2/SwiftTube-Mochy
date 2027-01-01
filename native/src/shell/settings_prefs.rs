@@ -24,15 +24,17 @@ pub(crate) enum Category {
     Notifications,
     Lyrics,
     Overlay,
+    Volume,
 }
 
 impl Category {
     // SwiftTube: sin Módulos, Perfiles ni Experimental
-    pub(crate) const ALL: [Category; 13] = [
+    pub(crate) const ALL: [Category; 14] = [
         Category::AudioLab,
         Category::Playback,
         Category::NowPlaying,
         Category::Behavior,
+        Category::Volume,
         Category::Notifications,
         Category::Lyrics,
         Category::Overlay,
@@ -62,6 +64,7 @@ impl Category {
             Self::Notifications => "Notificaciones",
             Self::Lyrics => "Lyrics",
             Self::Overlay => "Overlay de letras",
+            Self::Volume => "Volumen",
         }
     }
 
@@ -83,6 +86,7 @@ impl Category {
             Self::Notifications => "radio",
             Self::Lyrics => "radio",
             Self::Overlay => "winMax",
+            Self::Volume => "volume",
         }
     }
 
@@ -102,6 +106,7 @@ impl Category {
             "advanced" => Some(Self::Advanced),
             "experimental" | "exp" | "labs" => Some(Self::Experimental),
             "notifications" | "notificaciones" => Some(Self::Notifications),
+            "volume" | "volumen" => Some(Self::Volume),
             _ => None,
         }
     }
@@ -135,8 +140,9 @@ pub(crate) const SEARCH_INDEX: &[SearchEntry] = &[
     SearchEntry { title: "Video de YouTube de fondo", keywords: "youtube video music video cover mv", cat: Category::NowPlaying, sub: None },
     SearchEntry { title: "Desenfoque por distancia", keywords: "lyrics blur", cat: Category::NowPlaying, sub: None },
     SearchEntry { title: "Brillo en alta calidad", keywords: "glow bloom lyrics", cat: Category::NowPlaying, sub: None },
-    SearchEntry { title: "Control de volumen propio", keywords: "volumen windows panel ola teclas interruptor volume", cat: Category::Behavior, sub: None },
-    SearchEntry { title: "Desenfoque del panel de volumen", keywords: "blur volumen panel nivel caratula fondo", cat: Category::Behavior, sub: None },
+    SearchEntry { title: "Control de volumen propio", keywords: "volumen windows panel ola teclas interruptor volume", cat: Category::Volume, sub: None },
+    SearchEntry { title: "Desenfoque del panel de volumen", keywords: "blur volumen panel nivel caratula fondo", cat: Category::Volume, sub: None },
+    SearchEntry { title: "Cambiar la barrita del volumen", keywords: "barra barrita volumen papel balon futbol gato arcoiris rueda asfalto", cat: Category::Volume, sub: None },
     SearchEntry { title: "Posición de la letra del escritorio", keywords: "lyrics letras izquierda derecha centro lado alinear", cat: Category::Lyrics, sub: None },
     SearchEntry { title: "Pausar letra del escritorio", keywords: "lyrics letras pausa widget detener", cat: Category::Lyrics, sub: None },
     SearchEntry { title: "Letra en el escritorio", keywords: "lyrics letras escritorio desktop fijar tamano", cat: Category::Lyrics, sub: None },
@@ -482,6 +488,15 @@ pub(crate) fn volume_blur_enabled(s: &AppSettings) -> bool {
 
 pub(crate) fn volume_blur_level(s: &AppSettings) -> f32 {
     pref_f32(s, &["behavior", "volumeBlurLevel"], 50.0).clamp(5.0, 100.0)
+}
+
+// la barrita especial del panel de volumen; apagado queda la de la ola
+pub(crate) fn volume_custom_bar(s: &AppSettings) -> bool {
+    pref_bool(s, &["volume", "customBar"], false)
+}
+
+pub(crate) fn volume_bar_style(s: &AppSettings) -> String {
+    pref_str(s, &["volume", "barStyle"], "papel").to_string()
 }
 
 // el overlay de letras en el escritorio

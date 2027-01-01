@@ -34,6 +34,7 @@ mod transport;
 mod tray;
 mod ui;
 mod video;
+mod volume_bar;
 mod wave;
 mod widgets;
 mod ytdlp;
